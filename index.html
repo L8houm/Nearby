@@ -1,0 +1,551 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Nearby — Bangkok Map</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@300;400;500;600&family=DM+Serif+Display:ital@0;1&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+  :root {
+    --bg: #0F0F0E;
+    --surface: #1A1A18;
+    --surface2: #222220;
+    --text: #F0EDE8;
+    --muted: #6B6963;
+    --border: #2E2E2B;
+    --accent: #C8F060;
+    --accent-dim: rgba(200,240,96,0.12);
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: 'DM Sans', sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  /* TOP BAR */
+  .topbar {
+    position: relative;
+    z-index: 1000;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 14px 20px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+
+  .logo {
+    font-family: 'DM Serif Display', serif;
+    font-size: 20px;
+    letter-spacing: -0.3px;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .logo em { color: var(--accent); font-style: italic; }
+
+  .search-wrap {
+    flex: 1;
+    position: relative;
+    max-width: 360px;
+  }
+
+  .search-wrap input {
+    width: 100%;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 9px 14px 9px 36px;
+    font-family: 'DM Sans', sans-serif;
+    font-size: 13px;
+    color: var(--text);
+    outline: none;
+    transition: border-color 0.2s;
+  }
+
+  .search-wrap input::placeholder { color: var(--muted); }
+  .search-wrap input:focus { border-color: var(--accent); }
+
+  .search-icon {
+    position: absolute;
+    left: 12px; top: 50%;
+    transform: translateY(-50%);
+    font-size: 13px;
+    pointer-events: none;
+  }
+
+  .place-count {
+    font-size: 11px;
+    color: var(--muted);
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  .place-count strong { color: var(--accent); }
+
+  /* CATEGORY BAR */
+  .catbar {
+    position: relative;
+    z-index: 1000;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 20px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    overflow-x: auto;
+    flex-shrink: 0;
+    scrollbar-width: none;
+  }
+
+  .catbar::-webkit-scrollbar { display: none; }
+
+  .cat-btn {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 14px;
+    border-radius: 100px;
+    border: 1.5px solid var(--border);
+    background: transparent;
+    color: var(--muted);
+    font-family: 'DM Sans', sans-serif;
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: all 0.18s ease;
+    flex-shrink: 0;
+  }
+
+  .cat-btn:hover { border-color: var(--accent); color: var(--text); }
+
+  .cat-btn.active {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #0F0F0E;
+    font-weight: 600;
+  }
+
+  .cat-btn .emoji { font-size: 14px; }
+
+  /* MAP */
+  #map {
+    flex: 1;
+    z-index: 1;
+  }
+
+  /* Leaflet dark override */
+  .leaflet-tile { filter: brightness(0.85) saturate(0.6) hue-rotate(10deg); }
+
+  /* CUSTOM MARKER */
+  .map-pin {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    cursor: pointer;
+  }
+
+  .pin-bubble {
+    width: 38px; height: 38px;
+    border-radius: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 18px;
+    border: 2px solid rgba(255,255,255,0.15);
+    box-shadow: 0 4px 16px rgba(0,0,0,0.5);
+    transition: transform 0.15s;
+    position: relative;
+  }
+
+  .pin-bubble::after {
+    content: '';
+    position: absolute;
+    bottom: -7px; left: 50%;
+    transform: translateX(-50%);
+    width: 0; height: 0;
+    border-left: 6px solid transparent;
+    border-right: 6px solid transparent;
+  }
+
+  /* POPUP */
+  .leaflet-popup-content-wrapper {
+    background: var(--surface) !important;
+    border: 1px solid var(--border) !important;
+    border-radius: 16px !important;
+    box-shadow: 0 20px 60px rgba(0,0,0,0.6) !important;
+    padding: 0 !important;
+    overflow: hidden;
+  }
+
+  .leaflet-popup-content {
+    margin: 0 !important;
+    width: 280px !important;
+  }
+
+  .leaflet-popup-tip-container { display: none; }
+  .leaflet-popup-close-button {
+    color: var(--muted) !important;
+    font-size: 18px !important;
+    top: 10px !important;
+    right: 12px !important;
+    z-index: 10;
+  }
+
+  .popup-inner { padding: 20px; }
+
+  .popup-header {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    margin-bottom: 12px;
+  }
+
+  .popup-emoji {
+    font-size: 32px;
+    flex-shrink: 0;
+    line-height: 1;
+  }
+
+  .popup-title-wrap { flex: 1; }
+
+  .popup-cat {
+    font-size: 10px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--accent);
+    font-weight: 500;
+    margin-bottom: 4px;
+  }
+
+  .popup-name {
+    font-family: 'DM Serif Display', serif;
+    font-size: 17px;
+    line-height: 1.15;
+    color: var(--text);
+  }
+
+  .popup-desc {
+    font-size: 12px;
+    color: var(--muted);
+    line-height: 1.6;
+    margin-bottom: 14px;
+  }
+
+  .popup-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 14px;
+  }
+
+  .popup-tag {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 3px 8px;
+    font-size: 11px;
+    color: var(--muted);
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .popup-btn {
+    width: 100%;
+    background: var(--accent);
+    color: #0F0F0E;
+    border: none;
+    border-radius: 10px;
+    padding: 11px;
+    font-family: 'DM Sans', sans-serif;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: opacity 0.2s;
+    text-align: center;
+    display: block;
+    text-decoration: none;
+  }
+
+  .popup-btn:hover { opacity: 0.88; }
+
+  /* BOTTOM STAT BAR */
+  .statbar {
+    position: absolute;
+    bottom: 20px; left: 50%;
+    transform: translateX(-50%);
+    z-index: 500;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 100px;
+    padding: 8px 20px;
+    font-size: 12px;
+    color: var(--muted);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    box-shadow: 0 8px 32px rgba(0,0,0,0.5);
+    pointer-events: none;
+    white-space: nowrap;
+  }
+
+  .statbar strong { color: var(--accent); }
+  .statbar .dot { width: 4px; height: 4px; border-radius: 50%; background: var(--border); }
+
+  /* NO RESULT */
+  .no-result {
+    position: absolute;
+    top: 50%; left: 50%;
+    transform: translate(-50%, -50%);
+    z-index: 400;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 28px 32px;
+    text-align: center;
+    display: none;
+  }
+
+  .no-result .emoji { font-size: 36px; display: block; margin-bottom: 10px; }
+  .no-result p { font-size: 14px; color: var(--muted); }
+
+  @media (max-width: 500px) {
+    .topbar { padding: 10px 14px; gap: 10px; }
+    .logo { font-size: 17px; }
+    .catbar { padding: 8px 14px; }
+    .place-count { display: none; }
+  }
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <div class="logo">near<em>by</em></div>
+  <div class="search-wrap">
+    <span class="search-icon">🔍</span>
+    <input type="text" id="search-input" placeholder="ค้นหาสถานที่..." oninput="handleSearch(this.value)">
+  </div>
+  <div class="place-count" id="place-count"><strong>0</strong> สถานที่</div>
+</div>
+
+<div class="catbar" id="catbar">
+  <button class="cat-btn active" data-id="all" onclick="filterCat('all', this)">
+    <span class="emoji">🗺️</span> ทั้งหมด
+  </button>
+</div>
+
+<div id="map"></div>
+
+<div class="statbar" id="statbar">
+  <strong id="stat-num">0</strong> สถานที่ในมุมมองนี้
+  <div class="dot"></div>
+  กรุงเทพมหานคร
+</div>
+
+<div class="no-result" id="no-result">
+  <span class="emoji">🔍</span>
+  <p>ไม่พบสถานที่ที่ตรงกัน</p>
+</div>
+
+<script>
+// ─── DATA ───────────────────────────────────────────────────────────────────
+const categories = [
+  { id: 'museum',     label: 'พิพิธภัณฑ์',           emoji: '🏛️', color: '#A78BFA' },
+  { id: 'park',       label: 'สวนสาธารณะ',            emoji: '🌿', color: '#4ADE80' },
+  { id: 'art',        label: 'หอศิลป์',               emoji: '🎨', color: '#F472B6' },
+  { id: 'sport',      label: 'ออกกำลังกาย',           emoji: '🏋️', color: '#FB923C' },
+  { id: 'book',       label: 'ร้านหนังสือ',           emoji: '📚', color: '#60A5FA' },
+  { id: 'zoo',        label: 'สวนสัตว์',              emoji: '🦁', color: '#FBBF24' },
+  { id: 'football',   label: 'สนามฟุตบอล',           emoji: '⚽', color: '#34D399' },
+  { id: 'basketball', label: 'สนามบาส',               emoji: '🏀', color: '#F87171' },
+];
+
+const places = [
+  // MUSEUM
+  { id:1, cat:'museum', name:'พิพิธภัณฑ์มหาวิทยาลัยธรรมศาสตร์', desc:'ประวัติศาสตร์มหาวิทยาลัยริมแม่น้ำเจ้าพระยา', area:'พระนคร', hours:'9:00–16:00', price:'ฟรี', lat:13.7614, lng:100.4933, maps:'https://maps.google.com/?q=13.7614,100.4933' },
+  { id:2, cat:'museum', name:'พิพิธภัณฑ์ศิริราช', desc:'พิพิธภัณฑ์การแพทย์หายากในโรงพยาบาลศิริราช', area:'บางกอกน้อย', hours:'10:00–17:00', price:'200 บาท', lat:13.7595, lng:100.4858, maps:'https://maps.google.com/?q=13.7595,100.4858' },
+  { id:3, cat:'museum', name:'พิพิธภัณฑสถานแห่งชาติ พระนคร', desc:'โบราณวัตถุไทยที่ใหญ่ที่สุดในประเทศ', area:'พระนคร', hours:'9:00–16:00', price:'30 บาท', lat:13.7577, lng:100.4934, maps:'https://maps.google.com/?q=13.7577,100.4934' },
+  { id:4, cat:'museum', name:'บ้านจิม ทอมป์สัน', desc:'บ้านไทยโบราณและคอลเล็กชันศิลปะเอเชีย', area:'ปทุมวัน', hours:'10:00–18:00', price:'200 บาท', lat:13.7480, lng:100.5289, maps:'https://maps.google.com/?q=13.7480,100.5289' },
+  { id:5, cat:'museum', name:'พิพิธภัณฑ์ธนาคารแห่งประเทศไทย', desc:'ประวัติศาสตร์เงินตราในอาคารโบราณ', area:'บางขุนพรหม', hours:'9:30–16:30', price:'ฟรี', lat:13.7645, lng:100.5015, maps:'https://maps.google.com/?q=13.7645,100.5015' },
+  { id:6, cat:'museum', name:'MOCA Bangkok', desc:'ศิลปะร่วมสมัยของศิลปินไทยชั้นนำ', area:'ลาดพร้าว', hours:'10:00–18:00', price:'280 บาท', lat:13.8140, lng:100.5614, maps:'https://maps.google.com/?q=13.8140,100.5614' },
+  { id:7, cat:'museum', name:'นิทรรศน์รัตนโกสินทร์', desc:'มัลติมีเดียประวัติศาสตร์กรุงเทพฯ สวยมาก', area:'พระนคร', hours:'10:00–19:00', price:'ฟรี', lat:13.7540, lng:100.4990, maps:'https://maps.google.com/?q=13.7540,100.4990' },
+  { id:8, cat:'museum', name:'พิพิธภัณฑ์เด็กกรุงเทพ', desc:'เรียนรู้ผ่านการเล่นสำหรับเด็กและครอบครัว', area:'จตุจักร', hours:'10:00–18:00', price:'70 บาท', lat:13.8060, lng:100.5510, maps:'https://maps.google.com/?q=13.8060,100.5510' },
+
+  // PARK
+  { id:9,  cat:'park', name:'สวนจตุจักร', desc:'สวนขนาดใหญ่ มีทางจักรยานและสนามหญ้า', area:'จตุจักร', hours:'ตลอดวัน', price:'ฟรี', lat:13.8019, lng:100.5586, maps:'https://maps.google.com/?q=13.8019,100.5586' },
+  { id:10, cat:'park', name:'สวนป่าเบญจกิติ', desc:'ป่าในเมืองที่กำลังพัฒนา มีบึงน้ำ', area:'คลองเตย', hours:'5:00–20:00', price:'ฟรี', lat:13.7222, lng:100.5601, maps:'https://maps.google.com/?q=13.7222,100.5601' },
+  { id:11, cat:'park', name:'สวนรถไฟ', desc:'บรรยากาศย้อนยุค มีรถไฟจำลอง ไม่ค่อยมีคนรู้จัก', area:'จตุจักร', hours:'6:00–19:00', price:'ฟรี', lat:13.7998, lng:100.5572, maps:'https://maps.google.com/?q=13.7998,100.5572' },
+  { id:12, cat:'park', name:'สวนสราญรมย์', desc:'สวนเก่าแก่ใกล้วัดโพธิ์ เงียบสงบกว่าที่คาด', area:'พระนคร', hours:'5:00–21:00', price:'ฟรี', lat:13.7460, lng:100.4979, maps:'https://maps.google.com/?q=13.7460,100.4979' },
+  { id:13, cat:'park', name:'สวนลอยฟ้าเจ้าพระยา', desc:'สวนบนสะพาน วิวแม่น้ำสวยยามเย็น', area:'บางกอกน้อย', hours:'6:00–22:00', price:'ฟรี', lat:13.7579, lng:100.4876, maps:'https://maps.google.com/?q=13.7579,100.4876' },
+  { id:14, cat:'park', name:'สวนธนบุรีรมย์', desc:'สวนริมคลองฝั่งธนบุรี เงียบไม่แออัด', area:'ธนบุรี', hours:'5:00–21:00', price:'ฟรี', lat:13.7270, lng:100.4740, maps:'https://maps.google.com/?q=13.7270,100.4740' },
+
+  // ART
+  { id:15, cat:'art', name:'BACC หอศิลปวัฒนธรรม', desc:'พื้นที่ศิลปะหลายชั้น นิทรรศการหมุนเวียน', area:'ปทุมวัน', hours:'10:00–21:00', price:'ฟรี', lat:13.7466, lng:100.5301, maps:'https://maps.google.com/?q=13.7466,100.5301' },
+  { id:16, cat:'art', name:'Gallery VER', desc:'แกลเลอรีร่วมสมัยใน Charoen Krung', area:'บางรัก', hours:'12:00–18:00', price:'ฟรี', lat:13.7290, lng:100.5140, maps:'https://maps.google.com/?q=13.7290,100.5140' },
+  { id:17, cat:'art', name:'Cho Why', desc:'พื้นที่ทดลองทางศิลปะในคลองสาน', area:'คลองสาน', hours:'แล้วแต่อีเวนต์', price:'แล้วแต่งาน', lat:13.7319, lng:100.5033, maps:'https://maps.google.com/?q=13.7319,100.5033' },
+  { id:18, cat:'art', name:'River City Bangkok', desc:'แกลเลอรีศิลปะระดับไฮเอนด์ริมแม่น้ำ', area:'สัมพันธวงศ์', hours:'10:00–20:00', price:'ฟรี', lat:13.7372, lng:100.5130, maps:'https://maps.google.com/?q=13.7372,100.5130' },
+  { id:19, cat:'art', name:'Speedy Grandma', desc:'แกลเลอรีสุดชิค ศิลปิน emerging ไทย', area:'บางรัก', hours:'12:00–18:00', price:'ฟรี', lat:13.7301, lng:100.5178, maps:'https://maps.google.com/?q=13.7301,100.5178' },
+  { id:20, cat:'art', name:'นิทรรศน์รัตนโกสินทร์', desc:'มัลติมีเดียประวัติศาสตร์กรุงเทพ', area:'พระนคร', hours:'10:00–19:00', price:'ฟรี', lat:13.7540, lng:100.4990, maps:'https://maps.google.com/?q=13.7540,100.4990' },
+
+  // SPORT
+  { id:21, cat:'sport', name:'Bangkok Climbing', desc:'ผาเทียมในร่ม สำหรับทุกระดับ', area:'พระโขนง', hours:'10:00–22:00', price:'250 บาท', lat:13.7160, lng:100.5990, maps:'https://maps.google.com/?q=13.7160,100.5990' },
+  { id:22, cat:'sport', name:'สระว่ายน้ำ มศว ประสานมิตร', desc:'สระมาตรฐานโอลิมปิก เปิดให้บุคคลทั่วไป', area:'วัฒนา', hours:'6:00–20:00', price:'60 บาท', lat:13.7387, lng:100.5828, maps:'https://maps.google.com/?q=13.7387,100.5828' },
+  { id:23, cat:'sport', name:'Muay Thai Lab', desc:'ยิมมวยไทยสมัยใหม่ เปิดทุกระดับ', area:'สาทร', hours:'7:00–21:00', price:'350 บาท/ครั้ง', lat:13.7234, lng:100.5270, maps:'https://maps.google.com/?q=13.7234,100.5270' },
+  { id:24, cat:'sport', name:'สนามแบดมินตันจุฬาฯ', desc:'สนามของจุฬา เปิดให้บุคคลทั่วไปจอง', area:'ปทุมวัน', hours:'8:00–22:00', price:'100 บาท/ชม.', lat:13.7410, lng:100.5320, maps:'https://maps.google.com/?q=13.7410,100.5320' },
+  { id:25, cat:'sport', name:'Rollerdome Skate', desc:'สนามสเก็ตโรลเลอร์ในร่ม หาดูยากในกรุงเทพ', area:'บางนา', hours:'14:00–22:00', price:'200 บาท', lat:13.6768, lng:100.6052, maps:'https://maps.google.com/?q=13.6768,100.6052' },
+
+  // BOOK
+  { id:26, cat:'book', name:'Candide Books', desc:'ร้านหนังสือบรรยากาศดี คัดเลือกพิถีพิถัน', area:'สาทร', hours:'11:00–20:00', price:'ฟรี', lat:13.7216, lng:100.5232, maps:'https://maps.google.com/?q=13.7216,100.5232' },
+  { id:27, cat:'book', name:'Open House EmQuartier', desc:'ร้านหนังสือ+co-working บรรยากาศนั่งได้สบาย', area:'เอกมัย', hours:'10:00–22:00', price:'ฟรี', lat:13.7307, lng:100.5693, maps:'https://maps.google.com/?q=13.7307,100.5693' },
+  { id:28, cat:'book', name:'ร้านหนังสือเดินดิน', desc:'หนังสือมือสองและวรรณกรรมดีๆ ราคาไม่แพง', area:'สยาม', hours:'10:00–20:00', price:'ฟรี', lat:13.7455, lng:100.5340, maps:'https://maps.google.com/?q=13.7455,100.5340' },
+  { id:29, cat:'book', name:'หนังสือเดินทาง', desc:'ร้านหนังสือท่องเที่ยวและวัฒนธรรมโลก', area:'บางรัก', hours:'11:00–20:00', price:'ฟรี', lat:13.7280, lng:100.5190, maps:'https://maps.google.com/?q=13.7280,100.5190' },
+
+  // ZOO
+  { id:30, cat:'zoo', name:'สวนสัตว์ดุสิต', desc:'สวนสัตว์เก่าแก่ใจกลางเมือง ปรับปรุงใหม่', area:'ดุสิต', hours:'8:00–18:00', price:'150 บาท', lat:13.7702, lng:100.5113, maps:'https://maps.google.com/?q=13.7702,100.5113' },
+  { id:31, cat:'zoo', name:'Safari World Bangkok', desc:'สวนสัตว์ไดรฟ์ทรูใหญ่มาก ใช้เวลาเต็มวัน', area:'มีนบุรี', hours:'9:00–17:00', price:'590 บาท', lat:13.8200, lng:100.7030, maps:'https://maps.google.com/?q=13.8200,100.7030' },
+  { id:32, cat:'zoo', name:'ฟาร์มจระเข้สมุทรปราการ', desc:'ฟาร์มจระเข้ที่ใหญ่ที่สุดในโลก', area:'สมุทรปราการ', hours:'9:00–18:00', price:'300 บาท', lat:13.6390, lng:100.5990, maps:'https://maps.google.com/?q=13.6390,100.5990' },
+
+  // FOOTBALL
+  { id:33, cat:'football', name:'สนามฟุตบอลกีฬาแห่งชาติ', desc:'หญ้าจริงมาตรฐาน เปิดให้จองบางช่วง', area:'ปทุมวัน', hours:'7:00–19:00', price:'300 บาท/ชม.', lat:13.7462, lng:100.5295, maps:'https://maps.google.com/?q=13.7462,100.5295' },
+  { id:34, cat:'football', name:'สนามฟุตบอล มจธ.', desc:'เปิดให้บุคคลทั่วไปใช้บางช่วงเวลา', area:'บางมด', hours:'17:00–21:00', price:'100 บาท/คน', lat:13.6513, lng:100.4951, maps:'https://maps.google.com/?q=13.6513,100.4951' },
+  { id:35, cat:'football', name:'The Field Futsal', desc:'สนามฟุตซอลคุณภาพดี แสงไฟดีเยี่ยม', area:'บึงกุ่ม', hours:'10:00–23:00', price:'450 บาท/ชม.', lat:13.7840, lng:100.6340, maps:'https://maps.google.com/?q=13.7840,100.6340' },
+  { id:36, cat:'football', name:'Arena Futsal รามคำแหง', desc:'สนามฟุตซอลในร่ม หลายสนาม จองล่วงหน้าได้', area:'รามคำแหง', hours:'9:00–23:00', price:'400 บาท/ชม.', lat:13.7590, lng:100.6340, maps:'https://maps.google.com/?q=13.7590,100.6340' },
+
+  // BASKETBALL
+  { id:37, cat:'basketball', name:'สนามบาส สวนจตุจักร', desc:'สนามบาสกลางแจ้งฟรีตลอดวัน บรรยากาศดี', area:'จตุจักร', hours:'ตลอดวัน', price:'ฟรี', lat:13.8025, lng:100.5575, maps:'https://maps.google.com/?q=13.8025,100.5575' },
+  { id:38, cat:'basketball', name:'สนามบาส จุฬาฯ', desc:'สนามของจุฬา พื้นดี เปิดให้ทั่วไปบางเวลา', area:'ปทุมวัน', hours:'17:00–21:00', price:'50 บาท/คน', lat:13.7415, lng:100.5310, maps:'https://maps.google.com/?q=13.7415,100.5310' },
+  { id:39, cat:'basketball', name:'The Court BKK', desc:'สนามบาสในร่มพรีเมียม พื้นไม้จริง', area:'สุขุมวิท', hours:'10:00–22:00', price:'300 บาท/ชม.', lat:13.7307, lng:100.5600, maps:'https://maps.google.com/?q=13.7307,100.5600' },
+];
+
+// ─── MAP INIT ────────────────────────────────────────────────────────────────
+const map = L.map('map', {
+  center: [13.7563, 100.5018],
+  zoom: 13,
+  zoomControl: false,
+});
+
+L.control.zoom({ position: 'bottomright' }).addTo(map);
+
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  attribution: '© OpenStreetMap',
+  maxZoom: 19,
+}).addTo(map);
+
+// ─── BUILD CATBAR ────────────────────────────────────────────────────────────
+const catbar = document.getElementById('catbar');
+categories.forEach(c => {
+  const btn = document.createElement('button');
+  btn.className = 'cat-btn';
+  btn.dataset.id = c.id;
+  btn.innerHTML = `<span class="emoji">${c.emoji}</span> ${c.label}`;
+  btn.onclick = () => filterCat(c.id, btn);
+  catbar.appendChild(btn);
+});
+
+// ─── MARKERS ─────────────────────────────────────────────────────────────────
+let markers = [];
+let activeFilter = 'all';
+let searchQuery = '';
+
+function getCat(id) { return categories.find(c => c.id === id); }
+
+function createMarker(p) {
+  const cat = getCat(p.cat);
+  const icon = L.divIcon({
+    className: '',
+    html: `
+      <div class="map-pin">
+        <div class="pin-bubble" style="background:${cat.color}22; border-color:${cat.color}55;">
+          <span style="font-size:18px">${cat.emoji}</span>
+        </div>
+      </div>`,
+    iconSize: [38, 45],
+    iconAnchor: [19, 45],
+    popupAnchor: [0, -48],
+  });
+
+  const marker = L.marker([p.lat, p.lng], { icon });
+
+  const popupHtml = `
+    <div class="popup-inner">
+      <div class="popup-header">
+        <span class="popup-emoji">${cat.emoji}</span>
+        <div class="popup-title-wrap">
+          <div class="popup-cat">${cat.label}</div>
+          <div class="popup-name">${p.name}</div>
+        </div>
+      </div>
+      <div class="popup-desc">${p.desc}</div>
+      <div class="popup-tags">
+        <span class="popup-tag">📍 ${p.area}</span>
+        <span class="popup-tag">🕐 ${p.hours}</span>
+        <span class="popup-tag">💰 ${p.price}</span>
+      </div>
+      <a class="popup-btn" href="${p.maps}" target="_blank">🗺 เปิดใน Google Maps</a>
+    </div>`;
+
+  marker.bindPopup(popupHtml, { maxWidth: 300, minWidth: 280 });
+  marker._placeData = p;
+  return marker;
+}
+
+function renderMarkers() {
+  markers.forEach(m => map.removeLayer(m));
+  markers = [];
+
+  const filtered = places.filter(p => {
+    const matchCat = activeFilter === 'all' || p.cat === activeFilter;
+    const q = searchQuery.toLowerCase();
+    const matchSearch = !q || p.name.toLowerCase().includes(q) || p.area.toLowerCase().includes(q) || p.desc.toLowerCase().includes(q);
+    return matchCat && matchSearch;
+  });
+
+  document.getElementById('no-result').style.display = filtered.length === 0 ? 'flex' : 'none';
+  document.getElementById('place-count').innerHTML = `<strong>${filtered.length}</strong> สถานที่`;
+
+  filtered.forEach(p => {
+    const m = createMarker(p);
+    m.addTo(map);
+    markers.push(m);
+  });
+
+  updateStatbar();
+}
+
+function updateStatbar() {
+  const bounds = map.getBounds();
+  const visible = markers.filter(m => bounds.contains(m.getLatLng())).length;
+  document.getElementById('stat-num').textContent = visible;
+}
+
+map.on('moveend', updateStatbar);
+
+function filterCat(id, btn) {
+  activeFilter = id;
+  document.querySelectorAll('.cat-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  renderMarkers();
+}
+
+function handleSearch(val) {
+  searchQuery = val;
+  renderMarkers();
+}
+
+// Initial render
+renderMarkers();
+</script>
+</body>
+</html>
